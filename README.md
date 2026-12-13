@@ -14,8 +14,8 @@
   <a href="#lagu-pertama">Cara pakai</a> · <a href="#atur-tampilan">Atur tampilan</a> · <a href="#pintasan">Pintasan</a> · <a href="#bantuan">Bantuan</a> · <a href="#pengembang">Kontak</a>
 </p>
 <p align="center">
-  <img src="docs/preview.png" width="624" alt="Contoh overlay tiga baris dengan sorotan karaoke hijau, tombol pencarian, pengatur waktu lirik, dan kontrol musik."><br>
-  <sub>Pratinjau dengan lagu contoh. Klik gambar untuk memperbesar.</sub>
+  <img src="docs/preview.png" width="624" alt="Floating Lyrics menampilkan Kalibata, 2012 dari Perunggu pada menit 2:57 dengan sorotan karaoke per kata."><br>
+  <sub>Pratinjau: <a href="https://music.apple.com/id/album/kalibata-2012/1867165025?i=1867165043">Kalibata, 2012</a> — Perunggu · <em>Memorandum</em></sub>
 </p>
 
 ## Unduh dan instal
