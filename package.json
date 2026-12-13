@@ -1,0 +1,97 @@
+{
+  "name": "floating-lyrics",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Transparent Windows floating lyrics overlay inspired by Sunamu",
+  "author": "Nabil Azdian / Kasumi Yuu",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "build:bridge": "node scripts/build-bridge.mjs",
+    "publish:bridge": "node scripts/build-bridge.mjs --publish",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:renderer": "vite build",
+    "build": "npm run build:bridge && npm run build:electron && npm run build:renderer",
+    "dist": "npm run publish:bridge && npm run build:electron && npm run build:renderer && electron-builder --win --x64",
+    "dev": "node scripts/dev.mjs",
+    "start": "npm run build && electron ."
+  },
+  "dependencies": {
+    "kuromoji": "^0.1.2",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "wanakana": "^5.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^35.0.0",
+    "electron-builder": "^26.8.1",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0"
+  },
+  "allowScripts": {
+    "electron@35.7.5": true,
+    "esbuild@0.25.12": true
+  },
+  "build": {
+    "appId": "com.floatinglyrics.app",
+    "productName": "Floating Lyrics",
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/kuromoji/dict/**"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "bridge/publish",
+        "to": "bridge",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "assets",
+        "to": "assets",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "icon": "assets/app-icon.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-portable-x64.${ext}"
+    }
+  }
+}

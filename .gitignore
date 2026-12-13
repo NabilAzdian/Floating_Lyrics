@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-electron/
+release/
+bridge/bin/
+bridge/obj/
+bridge/dist/
+bridge/publish/
+*.log
