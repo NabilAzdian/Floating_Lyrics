@@ -19,6 +19,8 @@ export interface SmtcApi {
   getOverlayMode: () => Promise<OverlayModeState>;
   onOverlayModeChange: (callback: (mode: OverlayModeState) => void) => () => void;
   setInteractiveHover: (inside: boolean) => void;
+  setOverlayHover: (inside: boolean) => void;
+  onCursorLeft: (callback: () => void) => () => void;
   toggleEditMode: () => void;
   toggleHardLock: () => void;
   toggleOverlayVisibility: () => void;
@@ -91,6 +93,18 @@ const api: SmtcApi = {
   },
   setInteractiveHover: (inside: boolean) => {
     ipcRenderer.send('overlay:set-interactive-hover', inside);
+  },
+  setOverlayHover: (inside: boolean) => {
+    ipcRenderer.send('overlay:set-overlay-hover', inside);
+  },
+  onCursorLeft: (callback: () => void) => {
+    const listener = () => {
+      callback();
+    };
+    ipcRenderer.on('overlay:cursor-left', listener);
+    return () => {
+      ipcRenderer.removeListener('overlay:cursor-left', listener);
+    };
   },
   toggleEditMode: () => {
     ipcRenderer.send('overlay:toggle-edit');

@@ -202,6 +202,8 @@ export interface SmtcApi {
   getOverlayMode: () => Promise<OverlayModeState>;
   onOverlayModeChange: (callback: (mode: OverlayModeState) => void) => () => void;
   setInteractiveHover: (inside: boolean) => void;
+  setOverlayHover: (inside: boolean) => void;
+  onCursorLeft: (callback: () => void) => () => void;
   toggleEditMode: () => void;
   toggleHardLock: () => void;
   toggleOverlayVisibility: () => void;

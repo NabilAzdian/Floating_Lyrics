@@ -51,8 +51,50 @@ let didCleanup = false;
 let cspConfigured = false;
 let lastIgnoreMode: 'hard' | 'forward' | 'capture' | null = null;
 let pointerInsideInteractive = false;
+let pointerInsideOverlay = false;
+let cursorExitTimer: NodeJS.Timeout | null = null;
 let activeInteraction: 'drag' | 'resize' | null = null;
 let lastLaunchOnStartup: boolean | null = null;
+
+function stopCursorExitWatcher(): void {
+  if (cursorExitTimer) {
+    clearInterval(cursorExitTimer);
+    cursorExitTimer = null;
+  }
+}
+
+function startCursorExitWatcher(): void {
+  if (cursorExitTimer) return;
+  cursorExitTimer = setInterval(() => {
+    if (
+      !mainWindow ||
+      mainWindow.isDestroyed() ||
+      overlayMode.hardLocked ||
+      !overlayMode.overlayVisible
+    ) {
+      pointerInsideOverlay = false;
+      stopCursorExitWatcher();
+      return;
+    }
+
+    if (activeInteraction !== null) {
+      return;
+    }
+
+    const pt = screen.getCursorScreenPoint();
+    const b = mainWindow.getBounds();
+    const inside =
+      pt.x >= b.x && pt.x < b.x + b.width && pt.y >= b.y && pt.y < b.y + b.height;
+
+    if (!inside) {
+      pointerInsideOverlay = false;
+      pointerInsideInteractive = false;
+      stopCursorExitWatcher();
+      syncMouseIgnoreState();
+      mainWindow.webContents.send('overlay:cursor-left');
+    }
+  }, 100);
+}
 
 let dragSession: { cursorX: number; cursorY: number; bounds: Rectangle } | null = null;
 let resizeSession: {
@@ -74,6 +116,8 @@ let overlayMode: OverlayModeState = {
 function cleanup(): void {
   if (didCleanup) return;
   didCleanup = true;
+  pointerInsideOverlay = false;
+  stopCursorExitWatcher();
 
   try {
     globalShortcut.unregisterAll();
@@ -208,7 +252,9 @@ function toggleEditMode(): OverlayModeState {
 function toggleHardLock(): OverlayModeState {
   const nextLocked = !overlayMode.hardLocked;
   if (nextLocked) {
+    pointerInsideOverlay = false;
     pointerInsideInteractive = false;
+    stopCursorExitWatcher();
     activeInteraction = null;
     dragSession = null;
     resizeSession = null;
@@ -299,7 +345,9 @@ function toggleOverlayVisibility(): OverlayModeState {
     if (nextVisible) {
       mainWindow.showInactive();
     } else {
+      pointerInsideOverlay = false;
       pointerInsideInteractive = false;
+      stopCursorExitWatcher();
       activeInteraction = null;
       dragSession = null;
       resizeSession = null;
@@ -435,7 +483,9 @@ function createOverlayWindow(): BrowserWindow {
   });
 
   win.on('blur', () => {
+    pointerInsideOverlay = false;
     pointerInsideInteractive = false;
+    stopCursorExitWatcher();
     activeInteraction = null;
     dragSession = null;
     resizeSession = null;
@@ -451,6 +501,8 @@ function createOverlayWindow(): BrowserWindow {
   }
 
   win.on('closed', () => {
+    pointerInsideOverlay = false;
+    stopCursorExitWatcher();
     if (mainWindow === win) {
       mainWindow = null;
     }
@@ -571,6 +623,16 @@ function registerIpcHandlers(): void {
   ipcMain.on('overlay:set-interactive-hover', (_event, inside: boolean) => {
     pointerInsideInteractive = Boolean(inside);
     syncMouseIgnoreState();
+  });
+
+  ipcMain.on('overlay:set-overlay-hover', (_event, inside: boolean) => {
+    if (Boolean(inside) && !overlayMode.hardLocked && overlayMode.overlayVisible) {
+      pointerInsideOverlay = true;
+      startCursorExitWatcher();
+    } else {
+      pointerInsideOverlay = false;
+      stopCursorExitWatcher();
+    }
   });
 
   ipcMain.on('overlay:toggle-edit', () => {

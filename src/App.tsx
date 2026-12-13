@@ -107,6 +107,8 @@ export default function App() {
   const elapsedTextRef = useRef<HTMLSpanElement | null>(null);
 
   const lastHoverSentRef = useRef<boolean | null>(null);
+  const lastOverlayHoverSentRef = useRef<boolean | null>(null);
+  const pointerInsideOverlayRef = useRef(false);
   const lastPointerPosRef = useRef<{ x: number; y: number } | null>(null);
 
   const positionMsRef = useRef(0);
@@ -138,6 +140,20 @@ export default function App() {
     lastHoverSentRef.current = inside;
     window.smtcApi.setInteractiveHover(inside);
   }, []);
+
+  const reportOverlayHover = useCallback((inside: boolean) => {
+    if (lastOverlayHoverSentRef.current === inside) return;
+    lastOverlayHoverSentRef.current = inside;
+    window.smtcApi.setOverlayHover(inside);
+  }, []);
+
+  const clearHoverState = useCallback(() => {
+    lastPointerPosRef.current = null;
+    pointerInsideOverlayRef.current = false;
+    setPointerInsideOverlay(false);
+    reportOverlayHover(false);
+    reportInteractiveHover(false);
+  }, [reportOverlayHover, reportInteractiveHover]);
 
   useEffect(() => {
     let active = true;
@@ -171,8 +187,12 @@ export default function App() {
       setMode(nextMode);
       if (nextMode.hardLocked) {
         setSearchOpen(false);
-        setPointerInsideOverlay(false);
+        clearHoverState();
       }
+    });
+    const unsubCursorLeft = window.smtcApi.onCursorLeft(() => {
+      if (interactionModeRef.current !== null) return;
+      clearHoverState();
     });
     const unsubSettings = window.smtcApi.onSettingsChange((nextSettings) => {
       setSettings(nextSettings);
@@ -184,9 +204,10 @@ export default function App() {
       unsubBridge();
       unsubLyrics();
       unsubMode();
+      unsubCursorLeft();
       unsubSettings();
     };
-  }, []);
+  }, [clearHoverState]);
 
   // Toast visibility timer
   useEffect(() => {
@@ -315,12 +336,13 @@ export default function App() {
   useEffect(() => {
     const evaluatePoint = (clientX: number, clientY: number) => {
       if (mode.hardLocked || isAutoHidden) {
-        setPointerInsideOverlay(false);
-        reportInteractiveHover(false);
+        clearHoverState();
         return;
       }
 
+      pointerInsideOverlayRef.current = true;
       setPointerInsideOverlay(true);
+      reportOverlayHover(true);
 
       if (interactionModeRef.current !== null || mode.editMode) {
         reportInteractiveHover(true);
@@ -361,8 +383,7 @@ export default function App() {
 
     const handleDocMouseLeave = () => {
       if (interactionModeRef.current !== null) return;
-      setPointerInsideOverlay(false);
-      reportInteractiveHover(false);
+      clearHoverState();
     };
 
     const handleWindowBlur = () => {
@@ -373,8 +394,7 @@ export default function App() {
         interactionModeRef.current = null;
         window.smtcApi.endResize();
       }
-      setPointerInsideOverlay(false);
-      reportInteractiveHover(false);
+      clearHoverState();
     };
 
     window.addEventListener('pointermove', handlePointerMove);
@@ -384,9 +404,8 @@ export default function App() {
     document.documentElement.addEventListener('mouseleave', handleDocMouseLeave);
 
     if (mode.hardLocked || isAutoHidden) {
-      setPointerInsideOverlay(false);
-      reportInteractiveHover(false);
-    } else if (lastPointerPosRef.current) {
+      clearHoverState();
+    } else if (pointerInsideOverlayRef.current && lastPointerPosRef.current) {
       evaluatePoint(lastPointerPosRef.current.x, lastPointerPosRef.current.y);
     }
 
@@ -397,7 +416,15 @@ export default function App() {
       window.removeEventListener('blur', handleWindowBlur);
       document.documentElement.removeEventListener('mouseleave', handleDocMouseLeave);
     };
-  }, [mode.editMode, mode.hardLocked, isAutoHidden, searchOpen, reportInteractiveHover]);
+  }, [
+    mode.editMode,
+    mode.hardLocked,
+    isAutoHidden,
+    searchOpen,
+    reportInteractiveHover,
+    reportOverlayHover,
+    clearHoverState,
+  ]);
 
   const coverSrc = useMemo(() => buildThumbnailSrc(media.thumbnailBase64), [media.thumbnailBase64]);
 
