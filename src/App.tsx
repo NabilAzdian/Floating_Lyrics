@@ -489,10 +489,13 @@ export default function App() {
         : undefined,
   };
 
+  const showBridgeWarning = bridgeStatus === 'failed' || bridgeStatus === 'missing';
+
   const showControlsNow =
     layout.controlsVisibility === 'always' ||
     mode.editMode ||
     searchOpen ||
+    showBridgeWarning ||
     (pointerInsideOverlay && !mode.hardLocked);
 
   const anyUtilityButtons =
@@ -505,10 +508,17 @@ export default function App() {
   const anyTransportButtons =
     visibleControls.prev || visibleControls.playPause || visibleControls.next;
 
-  const showBridgeWarning = bridgeStatus === 'failed' || bridgeStatus === 'missing';
+  const hiddenSlideClass =
+    layout.controlsPosition === 'top' ? '-translate-y-2' : 'translate-y-2';
 
   const controlsPanel = (
-    <div className="flex flex-col gap-1">
+    <div
+      className={`flex flex-col gap-1 transition-all duration-250 ease-out ${
+        showControlsNow
+          ? 'translate-y-0 opacity-100'
+          : `pointer-events-none opacity-0 ${hiddenSlideClass}`
+      }`}
+    >
       {/* Utility & Source Row */}
       {(mode.editMode || layout.showSourceSelector || anyUtilityButtons || showBridgeWarning) && (
         <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -535,7 +545,7 @@ export default function App() {
             {layout.showSourceSelector &&
               (media.availableSessions.length > 0 ? (
                 <select
-                  data-interactive={!isInteractiveDisabled ? 'true' : undefined}
+                  data-interactive={!isInteractiveDisabled && showControlsNow ? 'true' : undefined}
                   data-no-drag="true"
                   disabled={isInteractiveDisabled}
                   aria-label="Pilih sumber audio"
@@ -806,7 +816,7 @@ export default function App() {
 
           <div
             ref={progressBarRef}
-            data-interactive={!isInteractiveDisabled ? 'true' : undefined}
+            data-interactive={!isInteractiveDisabled && showControlsNow ? 'true' : undefined}
             data-no-drag="true"
             onClick={handleSeekClick}
             role="progressbar"

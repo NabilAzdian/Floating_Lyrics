@@ -738,12 +738,14 @@ export function SettingsWindow() {
             />
 
             <div className="flex items-center justify-between gap-3 rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2.5">
-              <span className="text-xs font-medium text-zinc-200">Visibilitas Tombol Kontrol</span>
+              <span className="text-xs font-medium text-zinc-200">
+                Visibilitas Panel Kontrol &amp; Media
+              </span>
               <div className="flex gap-1">
                 {(
                   [
                     { id: 'always', label: 'Always Visible' },
-                    { id: 'hover', label: 'Hover Only' },
+                    { id: 'hover', label: 'Hover Only (Auto-Hide)' },
                   ] as { id: ControlsVisibility; label: string }[]
                 ).map((opt) => (
                   <button

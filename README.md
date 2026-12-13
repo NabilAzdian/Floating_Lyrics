@@ -25,10 +25,12 @@ Untuk **Windows 10 atau 11, 64-bit (x64)**. Pilih sesuai berkas yang kamu punya:
 | Berkas | Cara pakai |
 | --- | --- |
 | [Kode sumber ZIP](https://github.com/NabilAzdian/Floating_Lyrics/archive/refs/heads/main.zip) | Ekstrak, lalu ikuti langkah di bawah. ZIP ini **bukan installer**. |
-| `Floating Lyrics Setup 0.1.0.exe` | Buka installer, pilih folder tujuan, lalu jalankan **Floating Lyrics** dari menu Start. |
-| `Floating Lyrics-0.1.0-portable-x64.exe` | Simpan di folder pilihanmu lalu buka langsung, tanpa instalasi. |
+| `Floating Lyrics Setup 0.2.0.exe` | Buka installer, pilih folder tujuan, lalu jalankan **Floating Lyrics** dari menu Start. |
+| `Floating Lyrics-0.2.0-portable-x64.exe` | Simpan di folder pilihanmu lalu buka langsung, tanpa instalasi. |
 
 Cek bagian **Assets** di [GitHub Releases](https://github.com/NabilAzdian/Floating_Lyrics/releases) untuk berkas `.exe`. Kalau belum ada, kamu bisa membuatnya sendiri dari ZIP.
+
+**Pembaruan:** tutup versi 0.1.0 lewat **Quit** di tray, lalu pasang atau buka versi baru sekali secara manual. Mulai v0.2.0, aplikasi memeriksa rilis stabil sebelum menampilkan lirik. Jika ada versi baru, pilih **Buka GitHub** untuk mengunduhnya atau **Nanti** untuk lanjut. Tidak ada instalasi otomatis. Jika GitHub tidak bisa dihubungi, aplikasi tetap berjalan.
 
 ### Jalankan dari ZIP
 
@@ -52,7 +54,9 @@ Setelah `npm ci`, tutup aplikasi lewat ikon Floating Lyrics di dekat jam Windows
 npm run dist
 ```
 
-Buka folder `release` di direktori proyek. Pilih file **Setup** untuk instalasi atau **portable-x64** untuk langsung menjalankan aplikasi. Kedua versi sudah menyertakan komponen .NET yang diperlukan.
+Buka folder `release` di direktori proyek. Pilih **Setup** atau **portable-x64** dengan nomor versi yang sama seperti di `package.json`. Keduanya menyertakan komponen .NET. `npm start` tidak memperbarui EXE yang sudah terpasang.
+
+**Untuk pengelola:** naikkan versi sebelum build (misalnya `npm version patch --no-git-tag-version`). Setelah build, unggah kedua EXE ke GitHub Releases dan publikasikan sebagai **Latest** dengan tag yang cocok, misalnya `v0.2.1`. Push ke `main`, draft, dan prarilis tidak memicu saran pembaruan.
 
 </details>
 
@@ -66,7 +70,7 @@ npm ci
 npm run dev
 ```
 
-Mode pengembangan memakai Vite di port `5173`. Gunakan `npm run build` untuk mengompilasi aplikasi tanpa membukanya.
+Mode pengembangan memakai Vite di port `5173`. Gunakan `npm run build` untuk mengompilasi aplikasi tanpa membukanya, lalu `node scripts/check.cjs` untuk menguji karaoke dan saran pembaruan tanpa koneksi internet.
 
 </details>
 
@@ -74,7 +78,7 @@ Mode pengembangan memakai Vite di port `5173`. Gunakan `npm run build` untuk men
 
 1. Putar lagu di Spotify, YouTube, atau pemutar lokal yang menampilkan info lagu di kontrol media Windows.
 2. Biarkan sumber di **Auto**. Kalau yang terbaca malah video dari tab lain, buka daftar sumber dan pilih **Kunci: Spotify** atau nama pemutar yang kamu pakai.
-3. Floating Lyrics mencari lirik di [LRCLIB](https://lrclib.net/). Kalau versinya salah, klik **Search**, ketik judul dan artis, lalu pilih hasil **Synced** dengan durasi paling dekat.
+3. Floating Lyrics mencari lirik di [LRCLIB](https://lrclib.net/), NetEase, dan Kugou. Kalau versinya salah, klik **Search**, ketik judul dan artis, lalu pilih hasil **Synced** dari LRCLIB dengan durasi paling dekat.
 4. Klik **Edit**, seret overlay ke posisi yang nyaman, lalu klik **Edit** lagi untuk menyimpan posisi.
 
 **Lirik terlambat setengah detik?** Klik `+250ms` dua kali. Kalau terlalu cepat, gunakan `-250ms`. Klik angka di tengah untuk kembali ke `0ms`. Aplikasi menyimpan koreksi per lagu.
@@ -88,7 +92,7 @@ Buka **Settings** di overlay atau dari ikon di dekat jam Windows. Perubahan lang
 
 - **Tipografi**: pilih 3 baris, ukuran aktif 27 dan pasif 16.
 - **Warna & Efek**: atur warna teks aktif ke `#76F8D5` dan warna latar ke `#061222` dengan opasitas 40%.
-- **Bahasa & Karaoke**: pilih **Otomatis** untuk mengikuti penanda waktu per kata. Kalau lagu hanya punya penanda per baris, pilih **Per Kata (Est.)** untuk perkiraan waktu tiap kata.
+- **Bahasa & Karaoke**: **Otomatis** menebalkan kata yang sedang dinyanyikan. Aplikasi mengutamakan waktu asli per kata, lalu memperkirakannya jika hanya ada waktu per baris. Pilih **Hanya Waktu Asli** untuk menonaktifkan estimasi, atau **Per Baris** untuk menyorot satu baris sekaligus.
 
 </details>
 
@@ -104,7 +108,7 @@ Pilih **Tipografi → Jumlah Baris Lirik Tampil → 1**. Di **Layout & Kontrol**
 
 Di **Bahasa & Karaoke**, aktifkan **Auto-Romaji Lirik Jepang**. Pilih kana, teks asli, atau romaji saja. Untuk melihat artinya, aktifkan **Terjemahan Lirik (Translate)** dan pilih bahasa tujuan.
 
-Konversi romaji berjalan lokal. Pencarian lirik mengirim info lagu ke LRCLIB. Jika terjemahan aktif, teks lirik dikirim ke layanan terjemahan Google.
+Konversi romaji berjalan lokal. Pencarian lirik mengirim info lagu ke LRCLIB, NetEase, dan Kugou. Jika terjemahan aktif, teks lirik dikirim ke layanan terjemahan Google.
 
 </details>
 
