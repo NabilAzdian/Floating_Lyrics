@@ -24,6 +24,7 @@ import { LyricsService } from './lyrics-service';
 import type { LrcLibRecord, LyricsState } from './lyrics-types';
 import type { AppSettings } from './settings-schema';
 import { SmtcSidecar } from './smtc-sidecar';
+import { suggestUpdate } from './update-check';
 import type { BridgeStatus, MediaState, OverlayModeState, ResizeDirection, SmtcCommand } from './types';
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
@@ -31,6 +32,12 @@ if (!gotSingleInstanceLock) {
   app.quit();
   process.exit(0);
 }
+
+// Cap Chromium cache sizes & V8 heap to keep idle RAM & userData disk usage lean
+app.commandLine.appendSwitch('disk-cache-size', String(8 * 1024 * 1024));
+app.commandLine.appendSwitch('media-cache-size', String(4 * 1024 * 1024));
+app.commandLine.appendSwitch('disable-gpu-shader-disk-cache');
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=160');
 
 let mainWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
@@ -386,7 +393,7 @@ function createTray(): void {
   const iconPath = resolveTrayIconPath();
   const icon = nativeImage.createFromPath(iconPath);
   tray = new Tray(icon);
-  tray.setToolTip('Floating Lyrics');
+  tray.setToolTip(`Floating Lyrics v${app.getVersion()}`);
   updateTrayMenu();
 
   tray.on('click', () => {
@@ -704,7 +711,10 @@ app.on('second-instance', () => {
   }
 });
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  await suggestUpdate().catch((err) => console.warn('[Main] Update check failed:', err));
+  if (didCleanup) return;
+
   configStore.init();
   const initialSettings = configStore.getSettings();
   lastLaunchOnStartup = initialSettings.general.launchOnStartup;
@@ -736,10 +746,9 @@ app.whenReady().then(() => {
   sidecar.start();
   mainWindow = createOverlayWindow();
 
-  // Pre-warm Windows installed fonts and Japanese tokenizer in background
+  // Pre-warm Windows installed fonts in background; kuromoji loads lazily when a Japanese track plays
   setTimeout(() => {
     void getInstalledWindowsFonts();
-    void lyricsService.warmUp();
   }, 800);
 
   app.on('activate', () => {

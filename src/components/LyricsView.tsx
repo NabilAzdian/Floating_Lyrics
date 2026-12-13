@@ -42,7 +42,7 @@ function updateWordSpanElements(
         el.dataset.wordState = 'past';
         el.style.setProperty('--word-p', '100%');
       }
-    } else if (effectivePosMs <= w.startMs) {
+    } else if (effectivePosMs < w.startMs) {
       if (el.dataset.wordState !== 'upcoming') {
         el.dataset.wordState = 'upcoming';
         el.style.setProperty('--word-p', '0%');
@@ -108,8 +108,8 @@ export function LyricsView({
 
   const hasRealWordTiming = Boolean(activeLine?.words && activeLine.words.length > 0);
   const shouldUseWordKaraoke =
-    general.karaokeMode === 'always' ||
-    (general.karaokeMode === 'auto' && hasRealWordTiming);
+    general.karaokeMode === 'auto' ||
+    (general.karaokeMode === 'real' && hasRealWordTiming);
 
   const romajiOnlyMode = isDualJapanese && language.japaneseTopLine === 'none';
 
@@ -450,6 +450,7 @@ export function LyricsView({
                 ref={(el) => {
                   mainWordSpansRef.current[wIdx] = el;
                 }}
+                data-word={w.text}
                 data-word-state="upcoming"
                 className="karaoke-word"
               >
@@ -480,6 +481,7 @@ export function LyricsView({
                   ref={(el) => {
                     romajiWordSpansRef.current[wIdx] = el;
                   }}
+                  data-word={w.text}
                   data-word-state="upcoming"
                   className="karaoke-word"
                 >

@@ -272,6 +272,15 @@ export function SettingsWindow() {
               Reset to Default
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => window.smtcApi.closeWindow()}
+            title="Keluar dari Floating Lyrics"
+            className="rounded-lg border border-rose-500/30 bg-rose-500/15 px-3 py-1.5 text-xs font-medium text-rose-200 transition hover:bg-rose-500/30"
+          >
+            Keluar
+          </button>
         </div>
       </div>
 
@@ -878,14 +887,14 @@ export function SettingsWindow() {
                 <div>
                   <div className="text-xs font-medium text-zinc-200">Mode Highlight Lirik</div>
                   <div className="mt-0.5 text-[11px] text-zinc-400">
-                    Otomatis memakai karaoke per kata asli jika lirik mendukung timestamp per kata
+                    Otomatis mengutamakan waktu asli per kata. Jika hanya ada waktu per baris, aplikasi memperkirakan waktu tiap kata.
                   </div>
                 </div>
                 <div className="flex shrink-0 gap-1">
                   {(
                     [
                       { id: 'auto', label: 'Otomatis' },
-                      { id: 'always', label: 'Per Kata (Est.)' },
+                      { id: 'real', label: 'Hanya Waktu Asli' },
                       { id: 'off', label: 'Per Baris' },
                     ] as { id: KaraokeMode; label: string }[]
                   ).map((opt) => (

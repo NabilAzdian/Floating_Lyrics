@@ -48,6 +48,7 @@ if (isPublish) {
       'true',
       '-p:PublishSingleFile=true',
       '-p:IncludeNativeLibrariesForSelfExtract=true',
+      '-p:EnableCompressionInSingleFile=true',
       '-p:DebugType=None',
       '-p:DebugSymbols=false',
       '-o',

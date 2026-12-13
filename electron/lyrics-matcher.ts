@@ -48,7 +48,12 @@ export function similarity(a: string, b: string): number {
   return (2 * overlap) / (ga.length + gb.length);
 }
 
+export function hasWordTiming(record: LrcLibRecord | null): boolean {
+  return /<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/.test(record?.syncedLyrics ?? '');
+}
+
 function contentRank(record: LrcLibRecord): number {
+  if (hasWordTiming(record)) return 4;
   if (record.syncedLyrics?.trim()) return 3;
   if (record.plainLyrics?.trim()) return 2;
   if (record.instrumental) return 1;
@@ -66,7 +71,7 @@ export interface MatchTarget {
  * - must contain synced/plain lyrics or be instrumental
  * - must be within duration tolerance when the target duration is known
  * - title must be reasonably similar when a title is known
- * - ranks synced > plain > instrumental, then text similarity, then closest duration
+ * - ranks word-synced > line-synced > plain > instrumental, then similarity and duration
  */
 export function pickBestCandidate(
   candidates: LrcLibRecord[],

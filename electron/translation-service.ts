@@ -9,8 +9,9 @@ const TRANSLATE_TIMEOUT_MS = 10_000;
 const MAX_CHUNK_CHARS = 4000;
 const MAX_CHUNK_LINES = 60;
 const COOLDOWN_429_MS = 60_000;
-const MAX_CACHE_ENTRIES = 500;
+const MAX_CACHE_ENTRIES = 300;
 const ENHANCED_TAG_RE = /<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g;
+const JP_KANA_RE = /[\u3040-\u309F\u30A0-\u30FF]/;
 const JP_OR_CJK_RE = /[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF\u3400-\u4DBF]/;
 const ROMAJI_PARTICLES_RE =
   /\b(wa|no|ga|wo|ni|de|mo|ne|yo|kara|kedo|kimi|boku|watashi|sono|kono|ano|nai|desu|masu|da|na|te|to)\b/i;
@@ -28,11 +29,23 @@ interface UniqueLineGroup {
   targetIndices: number[];
 }
 
+interface TranslateProviderResponse {
+  text: string;
+  detectedLang: string | null;
+}
+
 class Http429Error extends Error {
   constructor(provider: string) {
     super(`Translation HTTP 429 (${provider})`);
     this.name = 'Http429Error';
   }
+}
+
+function normalizeLangCode(code: string | null | undefined): string {
+  if (!code) return '';
+  const base = code.trim().toLowerCase().split(/[-_]/)[0];
+  if (base === 'in') return 'id';
+  return base;
 }
 
 function ratioConvertedToHiragana(sample: string): number {
@@ -80,7 +93,7 @@ export class TranslationService {
 
   public hasCache(cacheKey: string, targetLang: string): boolean {
     this.init();
-    const fullKey = `v2::${cacheKey}::${targetLang}`;
+    const fullKey = `v3::${cacheKey}::${targetLang}`;
     return Boolean(this.cache[fullKey]?.lines);
   }
 
@@ -92,7 +105,7 @@ export class TranslationService {
   ): Promise<Record<number, string>> {
     this.init();
 
-    const fullKey = `v2::${cacheKey}::${targetLang}`;
+    const fullKey = `v3::${cacheKey}::${targetLang}`;
     const cached = this.cache[fullKey];
     if (cached && cached.lines) {
       cached.updatedAt = Date.now();
@@ -125,23 +138,42 @@ export class TranslationService {
       return {};
     }
 
+    const normTarget = normalizeLangCode(targetLang);
     const sampleTexts = uniqueGroups.slice(0, 12).map((g) => g.text);
     const isRomaji = looksLikeJapaneseRomaji(sampleTexts);
+    const isJapaneseScript = JP_KANA_RE.test(sampleTexts.join(' '));
+
+    // Skip immediately (0 HTTP calls) when target is Japanese and lyrics are already Japanese
+    if (normTarget === 'ja' && (isJapaneseScript || isRomaji)) {
+      this.setCacheEntry(fullKey, {});
+      return {};
+    }
 
     let sourceLang = isRomaji ? 'ja' : 'auto';
     let payloadGroups: UniqueLineGroup[] = isRomaji
       ? uniqueGroups.map((g) => ({ ...g, text: wanakana.toHiragana(g.text) }))
       : uniqueGroups;
 
-    let translatedByUnique = await this.translateAllChunks(
+    const firstPass = await this.translateAllChunks(
       payloadGroups,
       sourceLang,
       targetLang,
       signal
     );
 
+    if (
+      sourceLang === 'auto' &&
+      firstPass.detectedLang &&
+      normalizeLangCode(firstPass.detectedLang) === normTarget
+    ) {
+      this.setCacheEntry(fullKey, {});
+      return {};
+    }
+
+    let translatedByUnique = firstPass.out;
+
     // Fallback: if sl=auto returned >=70% identical text and it converts cleanly via wanakana, retry as sl=ja
-    if (!isRomaji && targetLang !== 'ja') {
+    if (!isRomaji && normTarget !== 'ja') {
       let unchangedCount = 0;
       for (const g of uniqueGroups) {
         const out = translatedByUnique[g.uniqueIndex];
@@ -160,12 +192,13 @@ export class TranslationService {
           ...g,
           text: wanakana.toHiragana(g.text),
         }));
-        translatedByUnique = await this.translateAllChunks(
+        const secondPass = await this.translateAllChunks(
           payloadGroups,
           sourceLang,
           targetLang,
           signal
         );
+        translatedByUnique = secondPass.out;
       }
     }
 
@@ -175,7 +208,7 @@ export class TranslationService {
       const tr = translatedByUnique[g.uniqueIndex];
       if (!tr) continue;
       if (tr.toLowerCase().trim() === g.text.toLowerCase().trim()) continue;
-      if (sourceLang === 'ja' && targetLang !== 'ja' && /[\u3040-\u309F\u30A0-\u30FF]/.test(tr)) {
+      if (sourceLang === 'ja' && normTarget !== 'ja' && JP_KANA_RE.test(tr)) {
         continue;
       }
       for (const origIdx of g.targetIndices) {
@@ -195,7 +228,7 @@ export class TranslationService {
     sourceLang: string,
     targetLang: string,
     signal?: AbortSignal
-  ): Promise<Record<number, string>> {
+  ): Promise<{ out: Record<number, string>; detectedLang: string | null }> {
     const chunks: UniqueLineGroup[][] = [];
     let currentChunk: UniqueLineGroup[] = [];
     let currentCharLen = 0;
@@ -217,11 +250,26 @@ export class TranslationService {
       chunks.push(currentChunk);
     }
 
-    const result: Record<number, string> = {};
+    const out: Record<number, string> = {};
+    let detectedLang: string | null = null;
+    const normTarget = normalizeLangCode(targetLang);
+
     for (const chunk of chunks) {
-      await this.translateChunkSafe(chunk, sourceLang, targetLang, result, signal);
+      const chunkDetected = await this.translateChunkSafe(
+        chunk,
+        sourceLang,
+        targetLang,
+        out,
+        signal
+      );
+      if (!detectedLang && chunkDetected) {
+        detectedLang = chunkDetected;
+        if (sourceLang === 'auto' && normalizeLangCode(detectedLang) === normTarget) {
+          break;
+        }
+      }
     }
-    return result;
+    return { out, detectedLang };
   }
 
   private async translateChunkSafe(
@@ -230,20 +278,29 @@ export class TranslationService {
     targetLang: string,
     out: Record<number, string>,
     signal?: AbortSignal
-  ): Promise<void> {
-    if (chunk.length === 0) return;
+  ): Promise<string | null> {
+    if (chunk.length === 0) return null;
     if (signal?.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }
 
     const payloadText = chunk.map((c) => c.text).join('\n');
-    const translatedText = await this.requestTranslate(
+    const response = await this.requestTranslate(
       payloadText,
       sourceLang,
       targetLang,
       signal
     );
-    const splitLines = translatedText.split(/\r?\n/);
+
+    if (
+      sourceLang === 'auto' &&
+      response.detectedLang &&
+      normalizeLangCode(response.detectedLang) === normalizeLangCode(targetLang)
+    ) {
+      return response.detectedLang;
+    }
+
+    const splitLines = response.text.split(/\r?\n/);
 
     if (splitLines.length === chunk.length) {
       for (let i = 0; i < chunk.length; i++) {
@@ -252,20 +309,33 @@ export class TranslationService {
           out[chunk[i].uniqueIndex] = line;
         }
       }
-      return;
+      return response.detectedLang;
     }
 
     if (chunk.length === 1) {
-      const single = translatedText.replace(/\r?\n/g, ' ').trim();
+      const single = response.text.replace(/\r?\n/g, ' ').trim();
       if (single) {
         out[chunk[0].uniqueIndex] = single;
       }
-      return;
+      return response.detectedLang;
     }
 
     const mid = Math.ceil(chunk.length / 2);
-    await this.translateChunkSafe(chunk.slice(0, mid), sourceLang, targetLang, out, signal);
-    await this.translateChunkSafe(chunk.slice(mid), sourceLang, targetLang, out, signal);
+    const d1 = await this.translateChunkSafe(
+      chunk.slice(0, mid),
+      sourceLang,
+      targetLang,
+      out,
+      signal
+    );
+    const d2 = await this.translateChunkSafe(
+      chunk.slice(mid),
+      sourceLang,
+      targetLang,
+      out,
+      signal
+    );
+    return d1 ?? d2;
   }
 
   private async requestTranslate(
@@ -273,14 +343,13 @@ export class TranslationService {
     sourceLang: string,
     targetLang: string,
     callerSignal?: AbortSignal
-  ): Promise<string> {
+  ): Promise<TranslateProviderResponse> {
     const now = Date.now();
     const providers: ('gtx' | 'clients5')[] = [];
 
     if (now >= this.gtxCooldownUntil) providers.push('gtx');
     if (now >= this.clients5CooldownUntil) providers.push('clients5');
 
-    // If both are cooling down, try the one whose cooldown expires earliest
     if (providers.length === 0) {
       providers.push(this.gtxCooldownUntil <= this.clients5CooldownUntil ? 'gtx' : 'clients5');
     }
@@ -320,7 +389,7 @@ export class TranslationService {
     sourceLang: string,
     targetLang: string,
     callerSignal?: AbortSignal
-  ): Promise<string> {
+  ): Promise<TranslateProviderResponse> {
     const urlParams = new URLSearchParams({
       client: 'gtx',
       sl: sourceLang,
@@ -332,7 +401,7 @@ export class TranslationService {
 
     const data = await this.postFormJson('gtx', url, body, callerSignal);
     if (!Array.isArray(data) || !Array.isArray(data[0])) {
-      return '';
+      return { text: '', detectedLang: null };
     }
 
     let joined = '';
@@ -341,7 +410,8 @@ export class TranslationService {
         joined += seg[0];
       }
     }
-    return joined;
+    const detectedLang = typeof data[2] === 'string' ? data[2] : null;
+    return { text: joined, detectedLang };
   }
 
   private async requestClients5Post(
@@ -349,7 +419,7 @@ export class TranslationService {
     sourceLang: string,
     targetLang: string,
     callerSignal?: AbortSignal
-  ): Promise<string> {
+  ): Promise<TranslateProviderResponse> {
     const urlParams = new URLSearchParams({
       client: 'dict-chrome-ex',
       sl: sourceLang,
@@ -360,18 +430,18 @@ export class TranslationService {
 
     const data = await this.postFormJson('clients5', url, body, callerSignal);
     if (!Array.isArray(data) || data.length === 0) {
-      return '';
+      return { text: '', detectedLang: null };
     }
 
-    // Response is [[translatedText, detectedLang]] for sl=auto or [translatedText] for explicit sl
     const first = data[0];
     if (Array.isArray(first) && typeof first[0] === 'string') {
-      return first[0];
+      const detectedLang = typeof first[1] === 'string' ? first[1] : null;
+      return { text: first[0], detectedLang };
     }
     if (typeof first === 'string') {
-      return first;
+      return { text: first, detectedLang: null };
     }
-    return '';
+    return { text: '', detectedLang: null };
   }
 
   private async postFormJson(

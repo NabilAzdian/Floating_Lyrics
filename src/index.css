@@ -38,7 +38,15 @@
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.9)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.6));
 }
 
-/* Spicetify-style word-by-word karaoke highlight (no font-weight jump, soft feathered sweep) */
+/* Reserve the bold width so the line doesn't wrap again at each word. */
+.karaoke-word:not([data-word-state='active'])::after {
+  content: attr(data-word);
+  display: block;
+  visibility: hidden;
+  height: 0;
+  font-weight: bolder;
+}
+
 .karaoke-word {
   display: inline-block;
   font-weight: inherit;
@@ -54,6 +62,7 @@
 }
 
 .karaoke-word[data-word-state='active'] {
+  font-weight: bolder;
   background-image: linear-gradient(
     90deg,
     var(--word-active-color) calc(var(--word-p) - 10%),

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { app } from 'electron';
 import { isJapaneseText, JapaneseService } from './japanese-service';
 import { fetchKugouWordSyncedLyrics } from './kugou-krc';
-import { pickBestCandidate } from './lyrics-matcher';
+import { hasWordTiming, pickBestCandidate } from './lyrics-matcher';
 import { fetchNetEaseWordSyncedLyrics } from './netease-yrc';
 import {
   IDLE_LYRICS_STATE,
@@ -18,11 +18,11 @@ import { TranslationService } from './translation-service';
 import type { MediaState } from './types';
 
 const LRCLIB_BASE = 'https://lrclib.net';
-const USER_AGENT = 'FloatingLyricsApp/0.1.0';
+const USER_AGENT = `FloatingLyricsApp/${app.getVersion()}`;
 const NOT_FOUND_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const FETCH_DEBOUNCE_MS = 100;
 const FETCH_TIMEOUT_MS = 10_000;
-const MAX_CACHE_ENTRIES = 500;
+const MAX_CACHE_ENTRIES = 250;
 
 const LRC_TAG_RE = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
 const ENHANCED_WORD_TAG_RE = /<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g;
@@ -122,6 +122,17 @@ export class LyricsService extends EventEmitter {
     this.overridesPath = path.join(userDataDir, 'track-overrides.json');
 
     this.cache = this.readJsonSync<CacheStore>(this.cachePath, {});
+    let prunedLegacy = false;
+    for (const key of Object.keys(this.cache)) {
+      if (!key.startsWith('v3::')) {
+        delete this.cache[key];
+        prunedLegacy = true;
+      }
+    }
+    if (prunedLegacy) {
+      this.persistJson(this.cachePath, this.cache);
+    }
+
     this.overrides = this.readJsonSync<OverrideStore>(this.overridesPath, {});
     this.japaneseService.init();
     this.translationService.init();
@@ -303,6 +314,7 @@ export class LyricsService extends EventEmitter {
   public dispose(): void {
     this.cancelPendingFetch();
     this.cancelPendingEnrich();
+    this.japaneseService.dispose();
     if (this.manualSearchAbortController) {
       this.manualSearchAbortController.abort();
       this.manualSearchAbortController = null;
@@ -468,86 +480,48 @@ export class LyricsService extends EventEmitter {
     }
   }
 
+  private async fetchLrcLib(
+    cleaned: CleanedTrackMetadata,
+    signal: AbortSignal
+  ): Promise<LrcLibRecord | null> {
+    let best: LrcLibRecord | null = null;
+    if (cleaned.title && cleaned.artist) {
+      const exact = await this.fetchExactGet(cleaned, signal);
+      if (exact?.syncedLyrics?.trim() || exact?.instrumental) return exact;
+      if (exact?.plainLyrics?.trim()) best = exact;
+    }
+
+    const queries = new Set([cleaned.searchQuery || cleaned.title, cleaned.fallbackSearchQuery]);
+    for (const query of queries) {
+      if (!query || signal.aborted) break;
+      const picked = pickBestCandidate(await this.fetchSearch(query, signal), cleaned);
+      if (picked?.syncedLyrics?.trim()) return picked;
+      best ??= picked;
+      if (best?.instrumental) break;
+    }
+    return best;
+  }
+
   private async fetchAndApplyLyrics(cleaned: CleanedTrackMetadata): Promise<void> {
     const controller = new AbortController();
     this.fetchAbortController = controller;
     const { signal } = controller;
 
     try {
-      let bestRecord: LrcLibRecord | null = null;
-      const matchTarget = {
-        title: cleaned.title,
-        artist: cleaned.artist,
-        durationSec: cleaned.durationSec,
-      };
-
-      // Sequential cascade across word-synced providers: NetEase YRC -> Kugou KRC
-      const wordSyncedPromise = (async (): Promise<LrcLibRecord | null> => {
-        const yrc = await fetchNetEaseWordSyncedLyrics(matchTarget, signal).catch((err) => {
-          if ((err as Error)?.name === 'AbortError') throw err;
-          return null;
-        });
-        if (yrc || signal.aborted) return yrc;
-
-        return fetchKugouWordSyncedLyrics(matchTarget, signal).catch((err) => {
-          if ((err as Error)?.name === 'AbortError') throw err;
-          return null;
-        });
-      })();
-
-      // Step 1: exact GET /api/get when artist & title are available
-      if (cleaned.title && cleaned.artist) {
-        const exact = await this.fetchExactGet(cleaned, signal);
-        if (signal.aborted || this.activeTrackKey !== cleaned.trackKey) return;
-
-        if (exact && (exact.syncedLyrics?.trim() || exact.instrumental)) {
-          bestRecord = exact;
-        } else if (exact && exact.plainLyrics?.trim()) {
-          bestRecord = exact;
-        }
-      }
-
-      // Step 2: fallback GET /api/search?q=... if missing or no syncedLyrics yet
-      if (!bestRecord || (!bestRecord.syncedLyrics?.trim() && !bestRecord.instrumental)) {
-        const primaryQuery = cleaned.searchQuery || cleaned.title;
-        if (primaryQuery) {
-          const candidates = await this.fetchSearch(primaryQuery, signal);
-          if (signal.aborted || this.activeTrackKey !== cleaned.trackKey) return;
-
-          const picked = pickBestCandidate(candidates, matchTarget);
-          if (picked && (picked.syncedLyrics?.trim() || !bestRecord)) {
-            bestRecord = picked;
-          }
-        }
-
-        // Secondary fallback query without feat./ft. tags if still not synced
-        if (
-          (!bestRecord || (!bestRecord.syncedLyrics?.trim() && !bestRecord.instrumental)) &&
-          cleaned.fallbackSearchQuery &&
-          cleaned.fallbackSearchQuery !== cleaned.searchQuery
-        ) {
-          const fallbackCandidates = await this.fetchSearch(cleaned.fallbackSearchQuery, signal);
-          if (signal.aborted || this.activeTrackKey !== cleaned.trackKey) return;
-
-          const pickedFallback = pickBestCandidate(fallbackCandidates, matchTarget);
-          if (pickedFallback && (pickedFallback.syncedLyrics?.trim() || !bestRecord)) {
-            bestRecord = pickedFallback;
-          }
-        }
-      }
-
-      // Prefer real word-synced (NetEase YRC / Kugou KRC) over line-only LRCLIB
-      const wordSyncedRecord = await wordSyncedPromise;
+      // Keep word timing even when LRCLIB fails, and vice versa.
+      const [lrclib, karaoke] = await Promise.allSettled([
+        this.fetchLrcLib(cleaned, signal),
+        fetchNetEaseWordSyncedLyrics(cleaned, signal)
+          .catch(() => null)
+          .then((yrc) => yrc || signal.aborted ? yrc : fetchKugouWordSyncedLyrics(cleaned, signal)),
+      ]);
       if (signal.aborted || this.activeTrackKey !== cleaned.trackKey) return;
 
-      const lrclibHasWordTags = Boolean(
-        bestRecord?.syncedLyrics && /<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/.test(bestRecord.syncedLyrics)
-      );
-      if (wordSyncedRecord && !lrclibHasWordTags && !bestRecord?.instrumental) {
-        bestRecord = wordSyncedRecord;
+      let bestRecord = lrclib.status === 'fulfilled' ? lrclib.value : null;
+      if (karaoke.status === 'fulfilled' && karaoke.value && !hasWordTiming(bestRecord) && !bestRecord?.instrumental) {
+        bestRecord = karaoke.value;
       }
-
-      if (signal.aborted || this.activeTrackKey !== cleaned.trackKey) return;
+      if (!bestRecord && lrclib.status === 'rejected') throw lrclib.reason;
 
       const cacheKey = this.buildCacheKey(cleaned);
       this.setCacheEntry(cacheKey, bestRecord);
@@ -771,7 +745,7 @@ export class LyricsService extends EventEmitter {
   }
 
   private persistJson(filePath: string, data: unknown): void {
-    const snapshot = JSON.stringify(data, null, 2);
+    const snapshot = JSON.stringify(data);
     this.writeQueue = this.writeQueue
       .then(async () => {
         await fs.promises.mkdir(path.dirname(filePath), { recursive: true });

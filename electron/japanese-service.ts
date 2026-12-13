@@ -70,7 +70,8 @@ const MODERN_READING_OVERRIDES: Record<string, string> = {
   時々: 'トキドキ',
 };
 
-const MAX_CACHE_ENTRIES = 500;
+const MAX_CACHE_ENTRIES = 300;
+const IDLE_UNLOAD_MS = 120_000;
 
 interface JapaneseCacheEntry {
   updatedAt: number;
@@ -218,10 +219,19 @@ function normalizePunctuationForRomaji(text: string): string {
 
 export class JapaneseService {
   private tokenizerPromise: Promise<Tokenizer<IpadicFeatures>> | null = null;
+  private idleUnloadTimer: NodeJS.Timeout | null = null;
   private cachePath = '';
   private cache: JapaneseCacheStore = {};
   private initialized = false;
   private writeQueue: Promise<void> = Promise.resolve();
+
+  public dispose(): void {
+    if (this.idleUnloadTimer) {
+      clearTimeout(this.idleUnloadTimer);
+      this.idleUnloadTimer = null;
+    }
+    this.tokenizerPromise = null;
+  }
 
   public init(): void {
     if (this.initialized) return;
@@ -322,6 +332,7 @@ export class JapaneseService {
   }
 
   private getTokenizer(): Promise<Tokenizer<IpadicFeatures>> {
+    this.scheduleIdleUnload();
     if (!this.tokenizerPromise) {
       const dicPath = resolveDicPath();
       this.tokenizerPromise = new Promise<Tokenizer<IpadicFeatures>>((resolve, reject) => {
@@ -336,6 +347,17 @@ export class JapaneseService {
       });
     }
     return this.tokenizerPromise;
+  }
+
+  private scheduleIdleUnload(): void {
+    if (this.idleUnloadTimer) {
+      clearTimeout(this.idleUnloadTimer);
+    }
+    this.idleUnloadTimer = setTimeout(() => {
+      this.idleUnloadTimer = null;
+      this.tokenizerPromise = null;
+    }, IDLE_UNLOAD_MS);
+    this.idleUnloadTimer.unref();
   }
 
   private setCacheEntry(key: string, lines: Record<number, JapaneseLineData>): void {

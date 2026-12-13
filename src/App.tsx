@@ -280,7 +280,7 @@ export default function App() {
         ? media.playbackRate
         : 1;
 
-    if (media.status !== 'playing') {
+    if (media.status !== 'playing' || isAutoHidden || !mode.overlayVisible) {
       applyPositionToDom(clampPos(media.positionMs), media.durationMs);
       return;
     }
@@ -304,6 +304,8 @@ export default function App() {
     media.lastUpdatedUnixMs,
     media.playbackRate,
     settings.layout.showProgressBar,
+    isAutoHidden,
+    mode.overlayVisible,
     parsedLines,
     lyrics.offsetMs,
     applyPositionToDom,
@@ -673,6 +675,17 @@ export default function App() {
                   Settings
                 </button>
               )}
+
+              <button
+                type="button"
+                disabled={isInteractiveDisabled}
+                onClick={() => window.smtcApi.closeWindow()}
+                title="Tutup Floating Lyrics"
+                aria-label="Tutup Floating Lyrics"
+                className="text-shadow-sunamu-soft rounded-full px-1.5 py-0.5 text-[10px] font-medium text-white/75 transition hover:bg-rose-500/35 hover:text-rose-200 disabled:opacity-35"
+              >
+                ✕
+              </button>
             </div>
           )}
         </div>

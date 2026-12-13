@@ -10,7 +10,7 @@ export type ControlsPosition = 'top' | 'bottom';
 export type VisibleLinesCount = 1 | 3 | 5 | 7;
 export type FontWeightOption = '400' | '500' | '600' | '700' | '800';
 export type JapaneseTopLineOption = 'kana' | 'original' | 'none';
-export type KaraokeMode = 'auto' | 'always' | 'off';
+export type KaraokeMode = 'auto' | 'real' | 'off';
 export type TranslateTargetLang = 'id' | 'en' | 'ms' | 'ja' | 'ko';
 
 export interface VisibleControlsConfig {
@@ -325,8 +325,8 @@ export function normalizeSettings(raw: unknown): AppSettings {
         DEFAULT_SETTINGS.general.lyricTransition
       ),
       karaokeMode: asEnum(
-        rawGen.karaokeMode,
-        ['auto', 'always', 'off'] as const,
+        rawGen.karaokeMode === 'always' ? 'auto' : rawGen.karaokeMode,
+        ['auto', 'real', 'off'] as const,
         legacyKaraokeDefault
       ),
       autoHideOnPause: asBool(rawGen.autoHideOnPause, DEFAULT_SETTINGS.general.autoHideOnPause),

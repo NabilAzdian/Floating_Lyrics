@@ -118,7 +118,7 @@ export type ControlsPosition = 'top' | 'bottom';
 export type VisibleLinesCount = 1 | 3 | 5 | 7;
 export type FontWeightOption = '400' | '500' | '600' | '700' | '800';
 export type JapaneseTopLineOption = 'kana' | 'original' | 'none';
-export type KaraokeMode = 'auto' | 'always' | 'off';
+export type KaraokeMode = 'auto' | 'real' | 'off';
 export type TranslateTargetLang = 'id' | 'en' | 'ms' | 'ja' | 'ko';
 
 export interface VisibleControlsConfig {
