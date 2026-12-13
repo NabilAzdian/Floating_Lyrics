@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { app } from 'electron';
 import { isJapaneseText, JapaneseService } from './japanese-service';
+import { fetchKugouWordSyncedLyrics } from './kugou-krc';
 import { pickBestCandidate } from './lyrics-matcher';
+import { fetchNetEaseWordSyncedLyrics } from './netease-yrc';
 import {
   IDLE_LYRICS_STATE,
   type JapaneseLineData,
@@ -479,6 +481,20 @@ export class LyricsService extends EventEmitter {
         durationSec: cleaned.durationSec,
       };
 
+      // Sequential cascade across word-synced providers: NetEase YRC -> Kugou KRC
+      const wordSyncedPromise = (async (): Promise<LrcLibRecord | null> => {
+        const yrc = await fetchNetEaseWordSyncedLyrics(matchTarget, signal).catch((err) => {
+          if ((err as Error)?.name === 'AbortError') throw err;
+          return null;
+        });
+        if (yrc || signal.aborted) return yrc;
+
+        return fetchKugouWordSyncedLyrics(matchTarget, signal).catch((err) => {
+          if ((err as Error)?.name === 'AbortError') throw err;
+          return null;
+        });
+      })();
+
       // Step 1: exact GET /api/get when artist & title are available
       if (cleaned.title && cleaned.artist) {
         const exact = await this.fetchExactGet(cleaned, signal);
@@ -518,6 +534,17 @@ export class LyricsService extends EventEmitter {
             bestRecord = pickedFallback;
           }
         }
+      }
+
+      // Prefer real word-synced (NetEase YRC / Kugou KRC) over line-only LRCLIB
+      const wordSyncedRecord = await wordSyncedPromise;
+      if (signal.aborted || this.activeTrackKey !== cleaned.trackKey) return;
+
+      const lrclibHasWordTags = Boolean(
+        bestRecord?.syncedLyrics && /<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/.test(bestRecord.syncedLyrics)
+      );
+      if (wordSyncedRecord && !lrclibHasWordTags && !bestRecord?.instrumental) {
+        bestRecord = wordSyncedRecord;
       }
 
       if (signal.aborted || this.activeTrackKey !== cleaned.trackKey) return;
@@ -718,7 +745,7 @@ export class LyricsService extends EventEmitter {
   }
 
   private buildCacheKey(cleaned: CleanedTrackMetadata): string {
-    return `${cleaned.trackKey}::${cleaned.durationSec}`;
+    return `v3::${cleaned.trackKey}::${cleaned.durationSec}`;
   }
 
   private isCacheValid(entry: CacheEntry): boolean {

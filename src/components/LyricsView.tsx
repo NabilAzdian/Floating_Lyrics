@@ -120,7 +120,7 @@ export function LyricsView({
         activeJp.romaji,
         activeLine.timeMs,
         nextLine ? nextLine.timeMs : null,
-        undefined,
+        activeLine.words,
         activeJp.romajiWords
       );
     }
@@ -131,7 +131,7 @@ export function LyricsView({
       displayText,
       activeLine.timeMs,
       nextLine ? nextLine.timeMs : null,
-      useKana ? undefined : activeLine.words,
+      activeLine.words,
       preSplit
     );
   }, [
@@ -158,7 +158,7 @@ export function LyricsView({
       activeJp.romaji,
       activeLine.timeMs,
       nextLine ? nextLine.timeMs : null,
-      undefined,
+      activeLine.words,
       activeJp.romajiWords
     );
   }, [
@@ -442,7 +442,7 @@ export function LyricsView({
               ...karaokeVars,
               filter: karaokeFilter,
             }}
-            className={`flex flex-wrap gap-x-[0.28em] ${justifyClass}`}
+            className={`flex flex-wrap ${!/\s/.test(topText) ? 'gap-x-0' : 'gap-x-[0.28em]'} ${justifyClass}`}
           >
             {activeMainWords.map((w, wIdx) => (
               <span

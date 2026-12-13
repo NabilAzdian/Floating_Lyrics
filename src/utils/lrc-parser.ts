@@ -43,6 +43,8 @@ function parseEnhancedWords(rawText: string, lineStartMs: number): { cleanText: 
     }
   }
 
+  let trailingEndMs: number | null = null;
+
   for (let i = 0; i < tagMatches.length; i++) {
     const m = tagMatches[i];
     const startIdx = m.index ?? 0;
@@ -56,6 +58,9 @@ function parseEnhancedWords(rawText: string, lineStartMs: number): { cleanText: 
       for (const part of parts) {
         rawWords.push({ text: part, startMs: tagMs });
       }
+      trailingEndMs = null;
+    } else if (i === tagMatches.length - 1 && rawWords.length > 0) {
+      trailingEndMs = tagMs;
     }
   }
 
@@ -64,7 +69,12 @@ function parseEnhancedWords(rawText: string, lineStartMs: number): { cleanText: 
   }
 
   const words: LyricWord[] = rawWords.map((w, idx) => {
-    const nextStart = idx + 1 < rawWords.length ? rawWords[idx + 1].startMs : w.startMs + 600;
+    const nextStart =
+      idx + 1 < rawWords.length
+        ? rawWords[idx + 1].startMs
+        : trailingEndMs !== null
+          ? trailingEndMs
+          : w.startMs + 600;
     const endMs = Math.max(w.startMs + 140, nextStart);
     return {
       text: w.text,
@@ -167,13 +177,23 @@ export function buildLineWords(
 
   if (tokens.length === 0) return [];
 
+  // If real per-word/char timestamps exist alongside preSplitWords (e.g. Japanese KRC -> Kana/Romaji),
+  // anchor the span to the real vocal start & end timestamps instead of guessing breath pauses.
+  const hasAnchoredBounds = Boolean(existingWords && existingWords.length > 0);
+  const anchoredStartMs = hasAnchoredBounds ? existingWords![0].startMs : lineStartMs;
+  const anchoredEndMs = hasAnchoredBounds
+    ? existingWords![existingWords!.length - 1].endMs
+    : null;
+
   const totalChars = tokens.reduce((acc, w) => acc + w.length, 0);
-  const rawSpan = nextLineStartMs !== null ? Math.max(400, nextLineStartMs - lineStartMs) : null;
+  const rawSpan = nextLineStartMs !== null ? Math.max(400, nextLineStartMs - anchoredStartMs) : null;
   const maxEstimatedSpan = Math.max(1800, totalChars * 155);
   const effectiveDuration =
-    rawSpan !== null
-      ? Math.min(rawSpan * 0.82, maxEstimatedSpan)
-      : Math.max(1800, totalChars * 150);
+    anchoredEndMs !== null
+      ? Math.max(300, anchoredEndMs - anchoredStartMs)
+      : rawSpan !== null
+        ? Math.min(rawSpan * 0.82, maxEstimatedSpan)
+        : Math.max(1800, totalChars * 150);
 
   const weights = tokens.map((w) => {
     const punctBoost = /[,.!?。、！？]$/.test(w) ? 1.5 : 0;
@@ -182,12 +202,12 @@ export function buildLineWords(
   const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
 
   const result: LyricWord[] = [];
-  let cursorMs = lineStartMs;
+  let cursorMs = anchoredStartMs;
 
   for (let i = 0; i < tokens.length; i++) {
     const durMs = (weights[i] / totalWeight) * effectiveDuration;
     const startMs = cursorMs;
-    const endMs = i === tokens.length - 1 ? lineStartMs + effectiveDuration : cursorMs + durMs;
+    const endMs = i === tokens.length - 1 ? anchoredStartMs + effectiveDuration : cursorMs + durMs;
     result.push({
       text: tokens[i],
       startMs,

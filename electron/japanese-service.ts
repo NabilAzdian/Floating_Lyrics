@@ -9,7 +9,66 @@ const KANA_RE = /[\u3040-\u309F\u30A0-\u30FF]/;
 const KANJI_RE = /[\u4E00-\u9FFF\u3400-\u4DBF\u3005]/;
 const JP_CHAR_RE = /[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF\u3400-\u4DBF\u3005]/;
 const OPENING_PUNCT_RE = /^[(\[{\u300c\u300e\u3010\uff08\u201c\u2018\u300a\u3008]$/;
+const SMALL_KANA_OR_CHOON_RE = /^[ぁぃぅぇぉゃゅょっゎァィゥェォャュョッヮー]+$/;
 const ENHANCED_TAG_RE = /<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g;
+
+// IPADIC has archaic or ambiguous default readings for several common J-pop/anime words
+const MODERN_READING_OVERRIDES: Record<string, string> = {
+  獣: 'ケモノ',
+  一人: 'ヒトリ',
+  一人きり: 'ヒトリキリ',
+  二人: 'フタリ',
+  二人きり: 'フタリキリ',
+  明日: 'アシタ',
+  今日: 'キョウ',
+  昨日: 'キノウ',
+  今: 'イマ',
+  大人: 'オトナ',
+  子供: 'コドモ',
+  私: 'ワタシ',
+  僕: 'ボク',
+  君: 'キミ',
+  誰: 'ダレ',
+  何: 'ナニ',
+  何処: 'ドコ',
+  何故: 'ナゼ',
+  何時: 'イツ',
+  体: 'カラダ',
+  身体: 'カラダ',
+  心: 'ココロ',
+  瞳: 'ヒトミ',
+  涙: 'ナミダ',
+  声: 'コエ',
+  手: 'テ',
+  目: 'メ',
+  指: 'ユビ',
+  胸: 'ムネ',
+  息: 'イキ',
+  命: 'イノチ',
+  傷: 'キズ',
+  空: 'ソラ',
+  海: 'ウミ',
+  星: 'ホシ',
+  月: 'ツキ',
+  風: 'カゼ',
+  雨: 'アメ',
+  雪: 'ユキ',
+  花: 'ハナ',
+  夢: 'ユメ',
+  愛: 'アイ',
+  恋: 'コイ',
+  歌: 'ウタ',
+  唄: 'ウタ',
+  闇: 'ヤミ',
+  光: 'ヒカリ',
+  影: 'カゲ',
+  色: 'イロ',
+  音: 'オト',
+  時: 'トキ',
+  日々: 'ヒビ',
+  人々: 'ヒトビト',
+  時々: 'トキドキ',
+};
 
 const MAX_CACHE_ENTRIES = 500;
 
@@ -39,6 +98,7 @@ function shouldAttachToPrevious(
   prevToken: IpadicFeatures | undefined
 ): boolean {
   if (!prevToken) return false;
+  if (SMALL_KANA_OR_CHOON_RE.test(token.surface_form)) return true;
   if (token.pos === '記号') {
     return !OPENING_PUNCT_RE.test(token.surface_form);
   }
@@ -58,12 +118,44 @@ function shouldAttachToPrevious(
   return false;
 }
 
+function getEffectiveReading(token: IpadicFeatures): string | undefined {
+  const override = MODERN_READING_OVERRIDES[token.surface_form];
+  if (override) return override;
+  if (token.reading && token.reading !== '*') return token.reading;
+  return undefined;
+}
+
+function mergeCompoundTokens(tokens: IpadicFeatures[]): IpadicFeatures[] {
+  const merged: IpadicFeatures[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const curr = tokens[i];
+    const next = i + 1 < tokens.length ? tokens[i + 1] : undefined;
+    if (next) {
+      const combined = curr.surface_form + next.surface_form;
+      if (combined === '一人' || combined === '二人') {
+        merged.push({
+          ...curr,
+          surface_form: combined,
+          basic_form: combined,
+          reading: combined === '一人' ? 'ヒトリ' : 'フタリ',
+          pos: '名詞',
+        });
+        i++;
+        continue;
+      }
+    }
+    merged.push(curr);
+  }
+  return merged;
+}
+
 function tokenToKanaPiece(token: IpadicFeatures): string {
   const surface = token.surface_form;
   if (!surface) return '';
 
-  if (KANJI_RE.test(surface) && token.reading && token.reading !== '*') {
-    return wanakana.toHiragana(token.reading, { convertLongVowelMark: false });
+  const reading = getEffectiveReading(token);
+  if (KANJI_RE.test(surface) && reading) {
+    return wanakana.toHiragana(reading, { convertLongVowelMark: false });
   }
   return surface;
 }
@@ -79,10 +171,7 @@ function tokenToRomajiSource(token: IpadicFeatures): { isJp: boolean; text: stri
   }
 
   if (JP_CHAR_RE.test(surface)) {
-    const source =
-      token.reading && token.reading !== '*'
-        ? token.reading
-        : surface;
+    const source = getEffectiveReading(token) ?? surface;
     return { isJp: true, text: source };
   }
 
@@ -162,7 +251,7 @@ export class JapaneseService {
   ): Promise<Record<number, JapaneseLineData>> {
     this.init();
 
-    const fullKey = `v1::${cacheKey}`;
+    const fullKey = `v2::${cacheKey}`;
     const cached = this.cache[fullKey];
     if (cached && cached.lines) {
       cached.updatedAt = Date.now();
@@ -188,7 +277,12 @@ export class JapaneseService {
     tokenizer: Tokenizer<IpadicFeatures>,
     text: string
   ): JapaneseLineData {
-    const tokens = tokenizer.tokenize(text);
+    // Prevent kuromoji unknown-word merger from swallowing text after vowel-echo small kana (e.g. あぁどう...)
+    const preSegmented = text.replace(
+      /([あいうえおアイウエオ])([ぁぃぅぇぉァィゥェォ]+)(?=[^\s、。！？,.!?）」』】\)])/g,
+      '$1$2 '
+    );
+    const tokens = mergeCompoundTokens(tokenizer.tokenize(preSegmented));
     const groups: IpadicFeatures[][] = [];
 
     for (const token of tokens) {
