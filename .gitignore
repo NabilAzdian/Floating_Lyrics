@@ -7,3 +7,4 @@ bridge/obj/
 bridge/dist/
 bridge/publish/
 *.log
+rust-tauri/

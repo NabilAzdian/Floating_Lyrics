@@ -1,7 +1,7 @@
 import { CSSProperties, useEffect, useMemo, useRef } from 'react';
 import type { AppSettings, LyricLine, LyricWord, LyricsState } from '../types/smtc';
 import { buildLineWords } from '../utils/lrc-parser';
-import { buildTextShadow, toRgba } from '../utils/settings-defaults';
+import { buildGlowShadow, buildTextShadow, toRgba } from '../utils/settings-defaults';
 
 interface LyricsViewProps {
   lyrics: LyricsState;
@@ -14,16 +14,6 @@ interface LyricsViewProps {
   hardLocked: boolean;
   onSeek: (timeMs: number) => void;
   onOpenSearch: () => void;
-}
-
-function buildCrispReadabilityFilter(intensity: number): string {
-  const parts: string[] = [];
-  const k = Math.min(1, Math.max(0, intensity / 100));
-  if (k > 0) {
-    parts.push(`drop-shadow(0 1px 2px rgba(0, 0, 0, ${(0.92 * k).toFixed(2)}))`);
-    parts.push(`drop-shadow(0 2px 5px rgba(0, 0, 0, ${(0.72 * k).toFixed(2)}))`);
-  }
-  return parts.length > 0 ? parts.join(' ') : 'none';
 }
 
 function updateWordSpanElements(
@@ -40,16 +30,16 @@ function updateWordSpanElements(
     if (effectivePosMs >= w.endMs) {
       if (el.dataset.wordState !== 'past') {
         el.dataset.wordState = 'past';
-        el.style.setProperty('--word-p', '100%');
+        el.style.setProperty('--word-p', '104%');
       }
     } else if (effectivePosMs < w.startMs) {
       if (el.dataset.wordState !== 'upcoming') {
         el.dataset.wordState = 'upcoming';
-        el.style.setProperty('--word-p', '0%');
+        el.style.setProperty('--word-p', '-4%');
       }
     } else {
       const span = Math.max(1, w.endMs - w.startMs);
-      const pct = Math.min(100, Math.max(0, ((effectivePosMs - w.startMs) / span) * 100));
+      const pct = Math.min(104, Math.max(-4, ((effectivePosMs - w.startMs) / span) * 108 - 4));
       if (el.dataset.wordState !== 'active') {
         el.dataset.wordState = 'active';
       }
@@ -222,7 +212,17 @@ export function LyricsView({
     appearance.activeTextColor,
     appearance.activeGlowEnabled
   );
-  const karaokeFilter = buildCrispReadabilityFilter(appearance.textShadowIntensity);
+  const activeGlowShadow = buildGlowShadow(
+    appearance.activeTextColor,
+    appearance.activeGlowEnabled
+  );
+
+  const karaokeVars = {
+    '--word-active-color': toRgba(appearance.activeTextColor),
+    '--word-idle-color': toRgba(appearance.upcomingTextColor),
+    '--word-idle-shadow': passiveShadow,
+    '--word-active-glow-shadow': activeGlowShadow,
+  } as CSSProperties;
 
   const strokeStyle: CSSProperties = appearance.textStrokeEnabled
     ? {
@@ -237,16 +237,6 @@ export function LyricsView({
       : general.lyricTransition === 'fade'
         ? 'transition-[opacity,color,text-shadow] duration-300 ease-out'
         : 'transition-all duration-300 ease-out';
-
-  const wordGlow = appearance.activeGlowEnabled
-    ? `drop-shadow(0 0 4px ${toRgba({ color: appearance.activeTextColor.color, alpha: 0.3 })})`
-    : 'none';
-
-  const karaokeVars = {
-    '--word-active-color': toRgba(appearance.activeTextColor),
-    '--word-idle-color': toRgba(appearance.upcomingTextColor),
-    '--word-active-glow': wordGlow,
-  } as CSSProperties;
 
   if (lyrics.status === 'idle') {
     return (
@@ -438,10 +428,7 @@ export function LyricsView({
       <span className={`flex flex-col gap-0.5 ${alignItemsClass}`}>
         {useKaraokeWords ? (
           <span
-            style={{
-              ...karaokeVars,
-              filter: karaokeFilter,
-            }}
+            style={karaokeVars}
             className={`flex flex-wrap ${!/\s/.test(topText) ? 'gap-x-0' : 'gap-x-[0.28em]'} ${justifyClass}`}
           >
             {activeMainWords.map((w, wIdx) => (
@@ -450,11 +437,13 @@ export function LyricsView({
                 ref={(el) => {
                   mainWordSpansRef.current[wIdx] = el;
                 }}
-                data-word={w.text}
                 data-word-state="upcoming"
                 className="karaoke-word"
               >
-                {w.text}
+                <span className="karaoke-word-base">{w.text}</span>
+                <span className="karaoke-word-fill" aria-hidden="true">
+                  {w.text}
+                </span>
               </span>
             ))}
           </span>
@@ -468,7 +457,6 @@ export function LyricsView({
               fontSize: `${subSize}px`,
               lineHeight: 1.25,
               ...karaokeVars,
-              filter: isActive && shouldUseWordKaraoke ? karaokeFilter : undefined,
             }}
             className={`flex flex-wrap gap-x-[0.28em] ${justifyClass} ${
               isActive ? 'opacity-95' : 'opacity-80'
@@ -481,11 +469,13 @@ export function LyricsView({
                   ref={(el) => {
                     romajiWordSpansRef.current[wIdx] = el;
                   }}
-                  data-word={w.text}
                   data-word-state="upcoming"
                   className="karaoke-word"
                 >
-                  {w.text}
+                  <span className="karaoke-word-base">{w.text}</span>
+                  <span className="karaoke-word-fill" aria-hidden="true">
+                    {w.text}
+                  </span>
                 </span>
               ))
             ) : (
